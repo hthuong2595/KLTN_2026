@@ -331,7 +331,21 @@ const myQueue=()=>S.reqs.filter(r=>r.status==='IN_PROGRESS').map(r=>({r,s:myStep
 const unread=()=>S.notis.filter(n=>n.userId===S.user.id&&!n.read).length;
 const isOver=s=>s&&s.status==='PENDING'&&s.due&&new Date(s.due)<now();
 const daysLeft=s=>Math.ceil((new Date(s.due)-now())/DAY);
-const signers=()=>S.users.filter(u=>u.status==='ACTIVE'&&hasPerm('sign.sign',u));
+// Người ký: chỉ các vị trí quản lý (Giám đốc, Phó Giám đốc, Trưởng / Phó phòng ban, Kế toán trưởng, Quản lý) đang hoạt động và có quyền ký
+const TITLES_MGR=['Giám đốc','Phó Giám đốc','Trưởng phòng','Phó phòng','Kế toán trưởng','Phó kế toán trưởng','Trưởng bộ phận','Phó bộ phận','Quản lý'];
+const TITLES_ALL=[...TITLES_MGR,'Chuyên viên','Nhân viên','Kỹ sư','Văn thư','Quản trị hệ thống'];
+const isMgrTitle=t=>/giam doc|truong|pho |pho$|quan ly/.test(norm(t));
+const mgrRank=u=>{const t=norm(u.title);return /pho giam doc/.test(t)?1:/giam doc/.test(t)?0:/truong/.test(t)?2:/pho/.test(t)?3:4};
+const signers=()=>S.users.filter(u=>u.status==='ACTIVE'&&hasPerm('sign.sign',u)&&isMgrTitle(u.title))
+  .sort((a,b)=>ORG.indexOf(a.dept)-ORG.indexOf(b.dept)||mgrRank(a)-mgrRank(b)||a.name.localeCompare(b.name,'vi'));
+// Danh sách chọn người ký, nhóm theo phòng ban (giữ người đã chọn trước đó nếu không còn thuộc danh sách)
+function signerOptions(sel){
+  const L=signers(),groups=[...new Set(L.map(u=>u.dept))];
+  const opt=u=>`<option value="${u.id}" ${+sel===u.id?'selected':''}>${esc(u.name)} · ${esc(u.title)}</option>`;
+  const old=sel&&!L.some(u=>u.id===+sel)?uById(sel):null;
+  return groups.map(g=>`<optgroup label="${esc(g)}">${L.filter(u=>u.dept===g).map(opt).join('')}</optgroup>`).join('')
+    +(old?`<optgroup label="Không còn thuộc danh sách người ký"><option value="${old.id}" selected>${esc(old.name)} · ${esc(old.title||'')}</option></optgroup>`:'');
+}
 // Giai đoạn & bước ký
 const stepVerb=t=>t==='INITIAL'?'ký nháy':'ký chính thức';
 const PG_SHORT={ALL:'tất cả trang',ODD:'trang lẻ',EVEN:'trang chẵn'};
@@ -836,7 +850,7 @@ function builder(){
       ${st.mode==='SEQ'?`<button class="${btn.i}" title="Lên" ${i===0?'disabled':''} onclick="bMove(${si},${i},-1)">${ic('up','w-4 h-4')}</button><button class="${btn.i}" title="Xuống" ${i===st.steps.length-1?'disabled':''} onclick="bMove(${si},${i},1)">${ic('down','w-4 h-4')}</button>`:''}<button class="${btn.i} hover:!text-rose-600" title="Xóa bước" onclick="bDel(${si},${i})">${ic('trash','w-4 h-4')}</button></div>
     <div class="mt-3 grid gap-3 sm:grid-cols-12">
       <div class="sm:col-span-4"><span class="${lbl}">Loại ký</span><div class="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">${['INITIAL','OFFICIAL'].map(k=>`<button onclick="bSet(${si},${i},'type','${k}',1)" class="rounded-md py-1.5 text-xs font-semibold ${s.type===k?(k==='INITIAL'?'bg-white text-cyan-700 shadow':'bg-white text-accent-700 shadow'):'text-slate-500 hover:text-slate-800'}">${SK[k]}</button>`).join('')}</div></div>
-      <label class="sm:col-span-5"><span class="${lbl}">Người ký</span><select class="${inp}" onchange="bSet(${si},${i},'userId',+this.value)"><option value="">— Chọn —</option>${signers().map(u=>`<option value="${u.id}" ${+s.userId===u.id?'selected':''}>${esc(u.name)} · ${esc(u.title)}</option>`).join('')}</select></label>
+      <label class="sm:col-span-5"><span class="${lbl}">Người ký</span><select class="${inp}" onchange="bSet(${si},${i},'userId',+this.value)"><option value="">— Chọn người ký —</option>${signerOptions(s.userId)}</select></label>
       <label class="sm:col-span-3"><span class="${lbl}">Hạn (ngày)</span><input type="number" min="1" max="30" class="${inp}" value="${s.days}" oninput="bSet(${si},${i},'days',+this.value)"></label>
       ${s.type==='INITIAL'
         ?`<div class="sm:col-span-8"><span class="${lbl}">Ký nháy ở cuối trang</span><div class="flex flex-wrap gap-1.5">${Object.entries(PAGE_OPT).map(([k,t])=>`<button onclick="bSet(${si},${i},'pages','${k}',1)" class="rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${s.pages===k?'border-cyan-500 bg-cyan-50 text-cyan-700':'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}">${t}</button>`).join('')}</div></div>`
@@ -863,6 +877,7 @@ function builder(){
       <div class="flex gap-2">${stepType('OFFICIAL')}<span>Ký tại vị trí có tên người ký ở cuối văn bản.</span></div>
       <div class="sm:col-span-2 border-t border-slate-100 pt-2">Các giai đoạn thực hiện lần lượt. Tổng hạn quy trình: <b>${flowDays(L)} ngày</b> (giai đoạn song song tính theo bước có hạn dài nhất). Giai đoạn cuối phải có ít nhất một bước <b>Ký chính thức</b>.</div>
     </div>
+    <p class="flex items-start gap-1.5 px-1 text-xs text-slate-500">${ic('info','w-3.5 h-3.5 mt-px')}<span>Danh sách người ký gồm Giám đốc, Phó Giám đốc và Trưởng / Phó các phòng ban có quyền ký (${signers().length} người). Người mới sẽ tự xuất hiện khi Quản trị viên đặt chức danh quản lý và vai trò có quyền ký cho tài khoản.</span></p>
     <div id="bldErr"></div></div>`;
 }
 const newStep=(type='INITIAL')=>({type,pages:'ALL',userId:'',days:2,notify:true});
@@ -1374,7 +1389,7 @@ function delRole(id){const r=roleOf(id),n=S.users.filter(u=>u.role===id).length;
   confirmBox('Xóa vai trò',`Xóa vai trò “<b>${esc(r.name)}</b>”?`,()=>{S.roles=S.roles.filter(x=>x!==r);S.re=null;S.rsel='ADMIN';toast('Đã xóa vai trò');render()},{danger:true,ok:'Xóa vai trò'})}
 // ----- Tài khoản người dùng: gắn người dùng vào vai trò -----
 function openUser(id){const u=id?uById(id):{name:'',username:'',email:'',role:'STAFF',dept:DEPTS[0],title:''};
-  modal({title:id?'Cập nhật tài khoản':'Tạo tài khoản mới',size:'max-w-xl',body:`<div class="grid gap-4 sm:grid-cols-2"><div class="sm:col-span-2"><label class="${lbl}">Họ và tên *</label><input id="fuName" class="${inp}" value="${esc(u.name)}"></div><div><label class="${lbl}">Tên đăng nhập *</label><input id="fuUser" class="${inp}" value="${esc(u.username)}" ${id?'disabled':''}></div><div><label class="${lbl}">Email *</label><input id="fuEmail" class="${inp}" value="${esc(u.email)}" ${id?'disabled title="Email đăng nhập không đổi được sau khi tạo"':''}></div><div><label class="${lbl}">Đơn vị *</label><select id="fuDept" class="${inp}">${ORG.map(x=>`<option ${u.dept===x?'selected':''}>${x}</option>`).join('')}</select></div><div><label class="${lbl}">Chức danh</label><input id="fuTitle" class="${inp}" value="${esc(u.title)}"></div>
+  modal({title:id?'Cập nhật tài khoản':'Tạo tài khoản mới',size:'max-w-xl',body:`<div class="grid gap-4 sm:grid-cols-2"><div class="sm:col-span-2"><label class="${lbl}">Họ và tên *</label><input id="fuName" class="${inp}" value="${esc(u.name)}"></div><div><label class="${lbl}">Tên đăng nhập *</label><input id="fuUser" class="${inp}" value="${esc(u.username)}" ${id?'disabled':''}></div><div><label class="${lbl}">Email *</label><input id="fuEmail" class="${inp}" value="${esc(u.email)}" ${id?'disabled title="Email đăng nhập không đổi được sau khi tạo"':''}></div><div><label class="${lbl}">Đơn vị *</label><select id="fuDept" class="${inp}">${ORG.map(x=>`<option ${u.dept===x?'selected':''}>${x}</option>`).join('')}</select></div><div><label class="${lbl}">Chức danh</label><input id="fuTitle" class="${inp}" value="${esc(u.title)}" list="titleList" placeholder="vd. Trưởng phòng Kế toán"><datalist id="titleList">${TITLES_ALL.map(t=>`<option value="${t}">`).join('')}</datalist><p class="mt-1 text-[11px] text-slate-400">Giám đốc, Phó Giám đốc, Trưởng / Phó phòng… sẽ có trong danh sách người ký (khi vai trò có quyền ký).</p></div>
     <div class="sm:col-span-2"><label class="${lbl}">Vai trò *</label><select id="fuRole" class="${inp}" onchange="rolePreview(this.value)">${S.roles.map(r=>`<option value="${r.id}" ${u.role===r.id?'selected':''}>${esc(r.name)} – ${r.perms.length} quyền</option>`).join('')}</select><div id="rolePv" class="mt-2"></div></div></div>
     ${id?'':`<div class="mt-4">${notice('Hệ thống tạo tài khoản đăng nhập với mật khẩu tạm thời và hiển thị cho bạn để gửi cho người dùng. Người dùng không thể tự đăng ký tài khoản.')}</div>`}<p id="fuErr" class="mt-2 text-xs text-rose-600"></p>`,
   foot:`<button class="${btn.s}" onclick="closeModal()">Hủy</button><button class="${btn.p}" onclick="saveUser(${id||0})">${id?'Lưu thay đổi':'Tạo tài khoản'}</button>`});rolePreview(u.role)}
