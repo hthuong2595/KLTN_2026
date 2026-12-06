@@ -903,12 +903,13 @@ PAGES.submit=docId=>{
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
    <div class="space-y-6">
     <section class="${card} p-5"><div class="mb-4 flex items-center gap-2"><span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">1</span><h2 class="font-bold">Chọn tài liệu</h2></div>
-     ${drafts.length?`<select class="${inp}" onchange="S.cmp.docId=this.value;render()"><option value="">— Chọn tài liệu nháp / bị từ chối của bạn —</option>${drafts.map(x=>`<option value="${x.id}" ${x.id===c.docId?'selected':''}>${esc(x.title)} (${DOC_ST[x.status][0]})</option>`).join('')}</select>${d?`<div class="mt-3 flex items-center gap-3 rounded-xl bg-slate-50 p-3">${fileIcon(d.fileType)}<div class="min-w-0 flex-1"><div class="truncate font-medium">${esc(d.title)}</div><div class="text-xs text-slate-500">${d.id} · ${esc(d.type)} · ${esc(d.dept)} · ${d.pages||3} trang</div></div><button class="${btn.i}" title="Xem" onclick="go('doc','${d.id}')">${ic('eye','w-4 h-4')}</button></div>`:''}`:`${notice('Bạn chưa có tài liệu nháp để trình ký. Chỉ tài liệu do bạn sở hữu, ở trạng thái Bản nháp hoặc Bị từ chối mới được trình ký.','warn')}<button class="${btn.p} mt-3" onclick="openUpload()">${ic('upload','w-4 h-4')}Tải tài liệu lên</button>`}
+     ${drafts.length?`<select class="${inp}" onchange="S.cmp.docId=this.value;S.cmp.pos=null;render()"><option value="">— Chọn tài liệu nháp / bị từ chối của bạn —</option>${drafts.map(x=>`<option value="${x.id}" ${x.id===c.docId?'selected':''}>${esc(x.title)} (${DOC_ST[x.status][0]})</option>`).join('')}</select>${d?`<div class="mt-3 flex items-center gap-3 rounded-xl bg-slate-50 p-3">${fileIcon(d.fileType)}<div class="min-w-0 flex-1"><div class="truncate font-medium">${esc(d.title)}</div><div class="text-xs text-slate-500">${d.id} · ${esc(d.type)} · ${esc(d.dept)} · ${d.pages||3} trang</div></div><button class="${btn.i}" title="Xem" onclick="go('doc','${d.id}')">${ic('eye','w-4 h-4')}</button></div>`:''}`:`${notice('Bạn chưa có tài liệu nháp để trình ký. Chỉ tài liệu do bạn sở hữu, ở trạng thái Bản nháp hoặc Bị từ chối mới được trình ký.','warn')}<button class="${btn.p} mt-3" onclick="openUpload()">${ic('upload','w-4 h-4')}Tải tài liệu lên</button>`}
     </section>
     <section class="${card} p-5"><div class="mb-4 flex items-center gap-2"><span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">2</span><h2 class="font-bold">Chọn cách thiết lập quy trình</h2></div>
      <div class="grid gap-3 md:grid-cols-3">${mode('template','grid','Dùng mẫu trình ký','Áp dụng mẫu có sẵn của doanh nghiệp')}${mode('clone','copy','Chỉnh sửa từ mẫu','Sao chép mẫu rồi tùy biến – chỉ dùng 1 lần')}${mode('new','plus','Tạo luồng ký mới','Tự cấu hình giai đoạn, người ký – dùng 1 lần')}</div>
     </section>
     ${c.mode?`<section class="${card} p-5"><div class="mb-4 flex items-center gap-2"><span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">3</span><h2 class="font-bold">${{template:'Chọn mẫu trình ký',clone:'Chỉnh sửa luồng ký (dùng 1 lần)',new:'Cấu hình giai đoạn & bước ký'}[c.mode]}</h2></div>${body}</section>`:''}
+    ${c.mode?posSection(d):''}
    </div>
    <aside class="space-y-4 xl:sticky xl:top-24 xl:self-start">
     <section class="${card} p-5"><h2 class="mb-3 font-bold">Tóm tắt</h2>
@@ -931,15 +932,15 @@ function doSubmit(){
   if(!c.mode)return err('Vui lòng chọn cách thiết lập quy trình.');
   let stages;if(c.mode==='template'){const t=tplById(c.tplId);if(!t)return err('Vui lòng chọn mẫu trình ký.');stages=t.stages}else{if(c.mode==='clone'&&!c.tplId)return err('Vui lòng chọn mẫu gốc.');stages=c.stages}
   const v=validateStages(stages);if(v)return err(v);
-  const r=submitRequest(c.docId,stages,{tplId:c.tplId||null,oneTime:c.mode!=='template',email:c.email,note:c.note});
+  const r=submitRequest(c.docId,stages,{tplId:c.tplId||null,oneTime:c.mode!=='template',email:c.email,note:c.note,posOf:cmpPos});
   toast(`Đã gửi trình ký tới ${pend(r).map(s=>uname(s.userId)).join(', ')}`);go('doc',c.docId);
 }
 // SigningRequest.submit() – sao chép giai đoạn/bước thành bản chụp của yêu cầu
-function submitRequest(docId,stages,{tplId,oneTime,email,note}){
+function submitRequest(docId,stages,{tplId,oneTime,email,note,posOf}){
   const d=docById(docId);let o=0;
   const r={id:'REQ-0'+(++S.seq.req),docId,tplId,oneTime,submitterId:S.user.id,status:'IN_PROGRESS',createdAt:iso(),emailReminder:email,note,placements:[],
     stages:stages.map(st=>({name:(st.name||'').trim(),mode:st.mode})),
-    steps:stages.flatMap((st,si)=>st.steps.map(s=>({order:++o,stage:si,type:s.type,pages:s.pages||'ALL',userId:+s.userId,days:+s.days,notify:!!s.notify,status:'WAITING',due:null,actedAt:null,feedback:''})))};
+    steps:stages.flatMap((st,si)=>st.steps.map(s=>{const p=posOf?.(s);return {order:++o,stage:si,type:s.type,pages:s.pages||'ALL',userId:+s.userId,days:+s.days,notify:!!s.notify,status:'WAITING',due:null,actedAt:null,feedback:'',...(p?{page:p.page,x:p.x,y:p.y}:{})}}))};   // vị trí ký do người trình chỉ định
   S.reqs.unshift(r);d.status='PENDING';log(d,'SUBMIT',note,r.id);activateStage(r,0);return r;
 }
 // Kích hoạt giai đoạn: song song → mọi bước; tuần tự → bước đầu tiên
@@ -980,7 +981,7 @@ PAGES.sign=id=>{
   if(!S.sign||S.sign.reqId!==id)S.sign={reqId:id,phase:'view',session:null,placed:false,otpTries:0};
   const g=S.sign,par=r.stages[s.stage].mode==='PAR',pg=(PAGE_OPT[s.pages||'ALL']).toLowerCase();
   const fk=d.filePath?(FV[d.filePath]?.kind||'pdf'):'';
-  const where=fk&&fk!=='pdf'?'ô ký của bạn ở Trang chữ ký (cuối tài liệu)':s.type==='INITIAL'?`ô ký nháy ở chân ${pg}`:fk?'vị trí cần ký trên văn bản (hoặc bấm “Đặt vào vị trí ký”)':'ô có tên của bạn ở cuối văn bản';
+  const where=fk&&fk!=='pdf'?'ô ký của bạn ở Trang chữ ký (cuối tài liệu)':s.type==='INITIAL'?`ô ký nháy ở chân ${pg}`:fk&&s.x!=null?'ô “Ký tại đây” đã được đánh dấu trên văn bản':fk?'vị trí cần ký trên văn bản (hoặc bấm “Đặt vào vị trí ký”)':'ô có tên của bạn ở cuối văn bản';
   const bar=g.phase==='view'
     ?`<div class="flex min-w-0 items-center gap-3"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">${ic('eye','w-5 h-5')}</span><div class="min-w-0 text-sm"><div class="font-semibold text-slate-800">Xem kỹ nội dung tài liệu trước khi ký</div><div class="text-xs text-slate-500">Bạn sẽ <b>${stepVerb(s.type)}</b>${s.type==='INITIAL'?` (${pg})`:''} · ${dueText(s)}</div></div></div>
       <div class="flex shrink-0 gap-2"><button class="${btn.dO}" onclick="openReject('${r.id}')">${ic('x','w-4 h-4')}Từ chối</button><button class="${btn.a} !px-5" onclick="startSign()">${ic('pen','w-4 h-4')}Ký tài liệu</button></div>`
@@ -1458,7 +1459,7 @@ function flatten(){
   S.reqs.forEach(r=>{
     add('signing_requests',{id:r.id,doc_id:r.docId,template_id:r.tplId||null,is_one_time:!!r.oneTime,submitter_id:r.submitterId,status:r.status,created_at:r.createdAt,completed_at:r.completedAt||null,email_reminder:!!r.emailReminder,note:r.note||''});
     r.stages.forEach((st,si)=>add('signing_stages',{request_id:r.id,stage_no:si+1,name:st.name||'',mode:st.mode}));
-    r.steps.forEach(s=>add('signing_steps',{request_id:r.id,step_order:s.order,stage_no:s.stage+1,step_type:s.type,pages:s.pages||'ALL',user_id:s.userId,deadline_days:+s.days,notify:!!s.notify,status:s.status,due_at:s.due||null,acted_at:s.actedAt||null,feedback:s.feedback||''}));
+    r.steps.forEach(s=>add('signing_steps',{request_id:r.id,step_order:s.order,stage_no:s.stage+1,step_type:s.type,pages:s.pages||'ALL',user_id:s.userId,deadline_days:+s.days,notify:!!s.notify,status:s.status,due_at:s.due||null,acted_at:s.actedAt||null,feedback:s.feedback||'',page:s.page??null,pos_x:s.x??null,pos_y:s.y??null}));
     (r.placements||[]).forEach(p=>add('signature_placements',{request_id:r.id,step_order:p.order,user_id:p.userId,placed_at:p.time,signature_id:p.sig?.id??null,sig_kind:p.sig?.kind??null,sig_data:p.sig?.data??null,page:p.page??null,pos_x:p.x??null,pos_y:p.y??null}));
   });
   S.sigs.forEach(s=>add('signatures',{id:s.id,user_id:s.userId,kind:s.kind,data:s.data,is_active:!!s.active,created_at:s.createdAt}));
@@ -1492,7 +1493,7 @@ function assemble(D){
   S.reqs=D.signing_requests.map(r=>({id:r.id,docId:r.doc_id,tplId:r.template_id,oneTime:r.is_one_time,submitterId:r.submitter_id,status:r.status,createdAt:r.created_at,completedAt:r.completed_at,emailReminder:r.email_reminder,note:r.note,
     stages:(rs[r.id]||[]).sort(byNo).map(st=>({name:st.name,mode:st.mode})),
     placements:(pl[r.id]||[]).sort((a,b)=>new Date(a.placed_at)-new Date(b.placed_at)).map(p=>({userId:p.user_id,order:p.step_order,time:p.placed_at,...(p.sig_kind?{sig:{id:p.signature_id,userId:p.user_id,kind:p.sig_kind,data:p.sig_data}}:{}),...(p.page?{page:p.page,x:p.pos_x,y:p.pos_y}:{})})),
-    steps:(rst[r.id]||[]).sort((a,b)=>a.step_order-b.step_order).map(s=>({order:s.step_order,stage:s.stage_no-1,type:s.step_type,pages:s.pages,userId:s.user_id,days:s.deadline_days,notify:s.notify,status:s.status,due:s.due_at,actedAt:s.acted_at,feedback:s.feedback}))
+    steps:(rst[r.id]||[]).sort((a,b)=>a.step_order-b.step_order).map(s=>({order:s.step_order,stage:s.stage_no-1,type:s.step_type,pages:s.pages,userId:s.user_id,days:s.deadline_days,notify:s.notify,status:s.status,due:s.due_at,actedAt:s.acted_at,feedback:s.feedback,...(s.pos_x!=null?{page:s.page,x:s.pos_x,y:s.pos_y}:{})}))
   })).sort(newest('createdAt'));
   S.sigs=D.signatures.map(s=>({id:+s.id,userId:s.user_id,kind:s.kind,data:s.data,active:s.is_active,createdAt:s.created_at})).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
   S.notis=D.notifications.map(n=>({id:+n.id,userId:n.user_id,category:n.category,content:n.content,link:n.link,createdAt:n.created_at,read:n.is_read,...(n.dedupe_key?{key:n.dedupe_key}:{})})).sort(newest('createdAt'));
@@ -1681,7 +1682,7 @@ function loadFileView(d){
       }else c.kind='doc';
       c.status='ready';
     }catch(e){console.error('[DocFlow file]',e);c.status='error';c.err=/load https/.test(e.message)?'Không tải được thư viện xem tệp (kiểm tra kết nối mạng).':e.message}
-    if(['doc','sign'].includes(S.route.page)&&S.user)__render();
+    if(['doc','sign','submit'].includes(S.route.page)&&S.user)__render();
   })();
   return c;
 }
@@ -1693,8 +1694,8 @@ const SIGW={INITIAL:11,OFFICIAL:24};
 function sigMarks(r,n){
   if(!r||r.status==='CANCELLED')return [];
   const out=[],ini=r.steps.filter(s=>s.type==='INITIAL'),off=r.steps.filter(s=>s.type==='OFFICIAL');
-  ini.forEach((s,i)=>{for(let p=1;p<=n;p++)if(onPage(s.pages||'ALL',p))out.push({s,page:p,x:Math.max(1,87-i*12),y:93,w:SIGW.INITIAL})}); // ký nháy: chân trang, xếp từ phải sang
-  off.forEach((s,i)=>{const pl=plOf(r,s);out.push(pl&&pl.page?{s,page:Math.min(pl.page,n),x:pl.x,y:pl.y,w:SIGW.OFFICIAL}:{s,page:n,x:Math.max(1,72-i*26),y:76,w:SIGW.OFFICIAL,auto:true})}); // ký chính thức: vị trí người ký chọn
+  ini.forEach((s,i)=>{for(let p=1;p<=n;p++)if(onPage(s.pages||'ALL',p))out.push({s,page:p,x:s.x??Math.max(1,87-i*12),y:s.y??93,w:SIGW.INITIAL})}); // ký nháy: vị trí chỉ định, mặc định chân trang
+  off.forEach((s,i)=>{const pl=plOf(r,s);out.push(pl&&pl.page?{s,page:Math.min(pl.page,n),x:pl.x,y:pl.y,w:SIGW.OFFICIAL}:s.x!=null?{s,page:Math.min(s.page||n,n),x:s.x,y:s.y,w:SIGW.OFFICIAL,fixed:true}:{s,page:n,x:Math.max(1,72-i*26),y:76,w:SIGW.OFFICIAL,auto:true})}); // ký chính thức: đã ký → chỉ định → mặc định
   return out;
 }
 // Chữ ký co giãn theo ô (chữ dùng SVG để tự co theo kích thước)
@@ -1717,15 +1718,18 @@ function fileView(d,r,{signing=false}={}){
 }
 function pdfPages(d,r,c,signing){
   const g=signing?S.sign:null,mine=g?myStep(r):null,n=c.pages.length,marks=sigMarks(r,n);
-  const placingOfficial=g&&g.phase==='place'&&mine?.type==='OFFICIAL';
+  const placingOfficial=g&&g.phase==='place'&&mine?.type==='OFFICIAL'&&mine.x==null;   // tự chọn chỗ khi người trình chưa chỉ định
   const box=(m,pg,inner,cls='')=>`<div class="absolute ${cls}" style="left:${m.x}%;top:${m.y}%;width:${m.w}%;height:${(m.w/3)*(pg.w/pg.h)}%">${inner}</div>`;
   const mark=(m,pg)=>{const s=m.s;
     if(s.status==='SIGNED'){const u=uById(s.userId);return box(m,pg,`<div class="h-full w-full">${sigFit(plOf(r,s)?.sig||activeSig(s.userId))}</div>${s.type==='OFFICIAL'?`<div class="truncate text-center text-[9px] font-semibold leading-tight text-slate-700">${esc(u?.name||'')}</div>`:''}`,'pointer-events-none')}
-    if(g&&s===mine&&s.type==='INITIAL'){
+    if(g&&s===mine&&!(s.type==='OFFICIAL'&&s.x==null)){
+      const lab=s.type==='INITIAL'?'Ký nháy':'Ký tại đây';
       if(g.phase==='place')return g.placed?box(m,pg,sigFit(activeSig(S.user.id)),'pointer-events-none rounded bg-accent-50/70 ring-2 ring-accent-500')
-        :box(m,pg,`<button type="button" onclick="event.stopPropagation();placeMine()" class="sig-target grid h-full w-full place-items-center rounded border-2 border-dashed border-accent-500 bg-accent-50/90 text-[9px] font-bold text-accent-700">Ký nháy</button>`);
-      return box(m,pg,`<div class="grid h-full w-full place-items-center rounded border border-dashed border-accent-400 bg-white/70 text-[9px] text-accent-700">Ký nháy</div>`,'pointer-events-none');
+        :box(m,pg,`<button type="button" onclick="event.stopPropagation();placeMine()" class="sig-target grid h-full w-full place-items-center rounded border-2 border-dashed border-accent-500 bg-accent-50/90 text-[9px] font-bold text-accent-700">${lab}</button>`);
+      return box(m,pg,`<div class="grid h-full w-full place-items-center rounded border border-dashed border-accent-400 bg-white/70 text-[9px] text-accent-700">Vị trí ký của bạn</div>`,'pointer-events-none');
     }
+    if(r.status==='IN_PROGRESS'&&['WAITING','PENDING'].includes(s.status)&&s.x!=null&&s!==mine)   // ô đang chờ người khác ký (do người trình chỉ định)
+      return box(m,pg,`<div class="grid h-full w-full place-items-center overflow-hidden rounded border border-dashed border-slate-400 bg-white/60 px-0.5 text-center text-[8px] leading-tight text-slate-500">${esc(uname(s.userId))}<br>${s.type==='INITIAL'?'ký nháy':'chờ ký'}</div>`,'pointer-events-none');
     return '';
   };
   return `${placingOfficial?`<div class="mb-3">${notice(g.placed?'Đã đặt chữ ký. Nhấp vào chỗ khác trên văn bản nếu muốn đổi vị trí, sau đó nhấn <b>Hoàn tất ký</b>.':'<b>Nhấp vào vị trí trên văn bản</b> mà bạn muốn đặt chữ ký (thường là ô có tên của bạn ở cuối văn bản).','info')}</div>`:''}
@@ -1791,6 +1795,51 @@ async function countPages(f,ext){
     if(ext==='docx'){if(!window.JSZip)await loadJs(LIB.jszip);const z=await JSZip.loadAsync(f),x=await z.file('docProps/app.xml')?.async('string'),m=x&&x.match(/<Pages>(\d+)<\/Pages>/);return m?+m[1]:null}
   }catch(e){console.warn('[DocFlow] Không đếm được số trang',e)}
   return null;
+}
+// ---------- Người trình ký xác định VỊ TRÍ KÝ trên tệp PDF ----------
+// Vị trí lưu theo từng bước ký (signing_steps.page / pos_x / pos_y, tọa độ % của trang).
+// Ký chính thức: 1 ô trên 1 trang. Ký nháy: cùng vị trí trên mọi trang được ký nháy (tất cả / lẻ / chẵn).
+const PCOL=['#1a7fd6','#ff7a00','#059669','#7c3aed','#e11d48','#0891b2','#ca8a04','#4f46e5'];
+function cmpStages(){const c=S.cmp;if(!c)return [];if(c.mode==='template'){const t=tplById(c.tplId);return t?t.stages:[]}return c.stages||[]}
+function cmpPos(s){return S.cmp?.pos?.get(s)||null}
+// Vị trí dự kiến của từng bước (dùng chung quy tắc mặc định với sigMarks)
+function plannedMarks(steps,n,posOf){
+  const out=[];let ii=0,oi=0;
+  steps.forEach((s,k)=>{const p=posOf(s);
+    if(s.type==='INITIAL'){const x=p?.x??Math.max(1,87-ii*12),y=p?.y??93;ii++;for(let pg=1;pg<=n;pg++)if(onPage(s.pages||'ALL',pg))out.push({k,s,page:pg,x,y,w:SIGW.INITIAL,set:!!p})}
+    else{out.push(p?{k,s,page:Math.min(p.page||n,n),x:p.x,y:p.y,w:SIGW.OFFICIAL,set:true}:{k,s,page:n,x:Math.max(1,72-oi*26),y:76,w:SIGW.OFFICIAL,set:false});oi++}});
+  return out;
+}
+function posSection(d){
+  const c=S.cmp,steps=flowSteps(cmpStages());
+  const head=`<div class="mb-4 flex items-center gap-2"><span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">4</span><h2 class="font-bold">Xác định vị trí ký trên văn bản</h2><span class="text-xs text-slate-400">(không bắt buộc)</span></div>`;
+  if(!d||!steps.length)return '';
+  if(!d.filePath)return `<section class="${card} p-5">${head}${notice('Tài liệu mẫu không có tệp gốc nên không đặt vị trí ký được. Chữ ký sẽ hiển thị ở khối ký cuối văn bản.','info')}</section>`;
+  if(d.fileType!=='pdf')return `<section class="${card} p-5">${head}${notice('Với tệp Word, chữ ký được đặt ở <b>Trang chữ ký</b> cuối tài liệu nên không cần chọn vị trí. Muốn ký đúng chỗ trên văn bản, hãy lưu tài liệu thành PDF rồi tải lên.','info')}</section>`;
+  if(steps.some(s=>!s.userId))return `<section class="${card} p-5">${head}${notice('Hãy chọn đủ người ký ở bước 3 trước khi đặt vị trí ký.','warn')}</section>`;
+  const f=loadFileView(d);
+  if(f.status!=='ready')return `<section class="${card} p-5">${head}${f.status==='error'?notice('Không tải được tệp: '+esc(f.err),'err'):`<div class="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">${ic('refresh','w-4 h-4 animate-spin')}Đang tải tệp gốc…</div>`}</section>`;
+  if(!c.pos)c.pos=new Map();
+  if(c.sel==null||c.sel>=steps.length)c.sel=0;
+  const n=f.pages.length,marks=plannedMarks(steps,n,cmpPos),sel=c.sel;
+  const chip=(s,k)=>{const p=cmpPos(s),on=k===sel;return `<button type="button" onclick="S.cmp.sel=${k};render()" class="flex items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-xs transition ${on?'bg-white shadow':'border-transparent bg-slate-50 hover:bg-white'}" style="${on?`border-color:${PCOL[k%PCOL.length]}`:''}"><span class="h-3 w-3 shrink-0 rounded-sm" style="background:${PCOL[k%PCOL.length]}"></span><span><b class="block text-slate-800">${esc(uname(s.userId))}</b><span class="text-slate-500">${s.type==='INITIAL'?'Ký nháy · '+PG_SHORT[s.pages||'ALL']:'Ký chính thức'} · ${p?`<span class="font-semibold text-emerald-600">đã đặt${s.type==='OFFICIAL'?' – trang '+p.page:''}</span>`:'mặc định'}</span></span></button>`};
+  const box=(m,pg)=>{const col=PCOL[m.k%PCOL.length],on=m.k===sel;
+    return `<button type="button" onclick="if(${m.k}!==S.cmp.sel){event.stopPropagation();S.cmp.sel=${m.k};render()}" title="${esc(uname(m.s.userId))}${on?' – nhấp chỗ khác để dời ô':' – nhấp để chọn người này'}" class="absolute grid place-items-center overflow-hidden rounded px-0.5 text-center text-[9px] font-bold leading-tight ${on?'ring-2 ring-offset-1':''}" style="left:${m.x}%;top:${m.y}%;width:${m.w}%;height:${(m.w/3)*(pg.w/pg.h)}%;border:2px ${m.set?'solid':'dashed'} ${col};background:${col}1f;color:${col};--tw-ring-color:${col}">${esc(uname(m.s.userId).split(' ').pop())}${m.s.type==='OFFICIAL'?' · ký':' · nháy'}</button>`};
+  const cur=steps[sel];
+  return `<section class="${card} p-5">${head}
+    <p class="mb-3 text-sm text-slate-600">Chọn người ký bên dưới, rồi <b>nhấp lên trang</b> tại chỗ cần ký. ${cur.type==='INITIAL'?'Vị trí ký nháy được áp dụng cho mọi trang mà người này ký nháy.':'Ô ký chính thức nằm đúng trang và vị trí bạn nhấp.'} Người chưa được đặt sẽ dùng vị trí mặc định (ô viền đứt).</p>
+    <div class="sticky top-16 z-10 -mx-5 mb-3 flex flex-wrap items-center gap-2 border-y border-slate-100 bg-white/95 px-5 py-2 backdrop-blur">${steps.map(chip).join('')}<span class="ml-auto flex gap-1">${cmpPos(cur)?`<button type="button" class="${btn.gh} !py-1 text-xs" onclick="S.cmp.pos.delete(flowSteps(cmpStages())[S.cmp.sel]);render()">Bỏ vị trí của người này</button>`:''}${c.pos.size?`<button type="button" class="${btn.gh} !py-1 text-xs" onclick="S.cmp.pos.clear();render()">${ic('refresh','w-3.5 h-3.5')}Đặt lại tất cả</button>`:''}</span></div>
+    <div class="space-y-4 rounded-2xl bg-slate-100 p-2 sm:p-4">${f.pages.map((pg,i)=>{const p=i+1,can=cur.type==='OFFICIAL'||onPage(cur.pages||'ALL',p);
+      return `<div class="relative mx-auto max-w-[720px] bg-white shadow-md ring-1 ring-slate-200 ${can?'cursor-crosshair':'cursor-not-allowed'}" ${can?`onclick="posAt(event,${p})"`:''}><img src="${pg.url}" alt="Trang ${p}" class="block w-full select-none" draggable="false">${marks.filter(m=>m.page===p).map(m=>box(m,pg)).join('')}<span class="pointer-events-none absolute bottom-1 left-2 rounded bg-white/80 px-1 text-[10px] text-slate-400">Trang ${p}/${n}${can?'':' · không có ký nháy của người đang chọn'}</span></div>`}).join('')}</div>
+  </section>`;
+}
+function posAt(e,p){
+  const c=S.cmp,steps=flowSteps(cmpStages()),s=steps[c.sel];if(!s)return;
+  const w=SIGW[s.type],b=e.currentTarget.getBoundingClientRect(),h=(w/3)*(b.width/b.height);
+  const x=Math.min(100-w,Math.max(0,(e.clientX-b.left)/b.width*100-w/2)),y=Math.min(100-h,Math.max(0,(e.clientY-b.top)/b.height*100-h/2));
+  c.pos.set(s,{page:s.type==='OFFICIAL'?p:null,x:+x.toFixed(2),y:+y.toFixed(2)});
+  const next=steps.findIndex((t,k)=>k>c.sel&&!c.pos.has(t));if(next>=0)c.sel=next;   // tự chuyển sang người kế tiếp chưa đặt
+  render();
 }
 
 // ---------- Khởi động ----------
